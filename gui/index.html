@@ -1,0 +1,1468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reefam SQL Compiler Studio</title>
+  <meta name="description" content="Interactive IDE for Reefam SQL — write, autocomplete, compile, and run .ql programs with live token, AST, and Python output views." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ============================================================
+       DESIGN TOKENS
+    ============================================================ */
+    :root {
+      --bg-base:       #0d0f14;
+      --bg-surface:    #141720;
+      --bg-elevated:   #1c2030;
+      --bg-hover:      #242840;
+      --bg-active:     #2a3050;
+      --border:        #2a2f45;
+      --border-subtle: #1f2438;
+      --text-primary:  #e8ecf5;
+      --text-secondary:#8892b0;
+      --text-muted:    #4a5170;
+      --accent:        #6c63ff;
+      --accent-glow:   rgba(108,99,255,0.25);
+      --green:         #4ade80;
+      --green-bg:      rgba(74,222,128,0.12);
+      --yellow:        #facc15;
+      --yellow-bg:     rgba(250,204,21,0.12);
+      --red:           #f87171;
+      --blue:          #60a5fa;
+      --blue-bg:       rgba(96,165,250,0.12);
+      --cyan:          #22d3ee;
+      --purple:        #a78bfa;
+      --orange:        #fb923c;
+      --pink:          #f472b6;
+      --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px;
+      --shadow-glow: 0 0 30px var(--accent-glow);
+      --font-ui:   'Inter', sans-serif;
+      --font-code: 'JetBrains Mono', monospace;
+      --transition: all 0.2s ease;
+    }
+
+    /* ============================================================
+       RESET
+    ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg-base); color: var(--text-primary); font-family: var(--font-ui); font-size: 14px; overflow: hidden; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+    /* ============================================================
+       TOP BAR
+    ============================================================ */
+    #topbar {
+      display: flex; align-items: center; gap: 14px;
+      padding: 0 18px; height: 54px;
+      background: var(--bg-surface); border-bottom: 1px solid var(--border);
+      flex-shrink: 0; z-index: 100; position: relative;
+    }
+    .logo { display: flex; align-items: center; gap: 10px; }
+    .logo-icon {
+      width: 32px; height: 32px; flex-shrink: 0;
+      background: linear-gradient(135deg, var(--accent), #a78bfa);
+      border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center;
+      font-size: 15px; box-shadow: var(--shadow-glow);
+    }
+    .logo-text { font-size: 14px; font-weight: 700; letter-spacing: -0.3px; background: linear-gradient(135deg, #e8ecf5, #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .logo-sub  { font-size: 10px; color: var(--text-muted); margin-top: 1px; letter-spacing: 0.4px; }
+    .topbar-sep { width: 1px; height: 26px; background: var(--border); flex-shrink: 0; }
+
+    #sample-select {
+      background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      color: var(--text-primary); font-family: var(--font-ui); font-size: 12px;
+      padding: 5px 28px 5px 10px; cursor: pointer; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='%238892b0'%3E%3Cpath d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 8px center; transition: var(--transition);
+    }
+    #sample-select:hover { border-color: var(--accent); }
+    #sample-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+
+    .topbar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 14px; border-radius: var(--radius-sm);
+      font-family: var(--font-ui); font-size: 12px; font-weight: 600;
+      cursor: pointer; border: none; transition: var(--transition); white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none !important; }
+    .btn svg { width: 13px; height: 13px; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), #a78bfa); color: #fff; box-shadow: 0 2px 10px var(--accent-glow); }
+    .btn-primary:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 4px 18px var(--accent-glow); }
+    .btn-run { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; box-shadow: 0 2px 10px rgba(34,197,94,0.3); }
+    .btn-run:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 4px 18px rgba(34,197,94,0.4); }
+    .btn-secondary { background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--accent); }
+    .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
+    .btn-ghost:hover { background: var(--bg-elevated); color: var(--text-secondary); }
+
+    /* ============================================================
+       PHASE BAR
+    ============================================================ */
+    #phase-bar {
+      display: flex; align-items: center; gap: 4px;
+      padding: 0 18px; height: 42px;
+      background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); flex-shrink: 0;
+    }
+    .phase-step {
+      display: flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: var(--radius-sm);
+      font-size: 10px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase;
+      color: var(--text-muted); transition: var(--transition);
+    }
+    .phase-step .pd { width: 6px; height: 6px; border-radius: 50%; background: currentColor; transition: var(--transition); flex-shrink: 0; }
+    .phase-step.active { color: var(--accent); background: var(--accent-glow); }
+    .phase-step.active .pd { box-shadow: 0 0 6px var(--accent); animation: pulse 1s infinite; }
+    .phase-step.done { color: var(--green); }
+    .phase-step.error { color: var(--red); }
+    .phase-arrow { color: var(--text-muted); font-size: 11px; margin: 0 1px; }
+    #phase-status-text { margin-left: auto; font-size: 11px; color: var(--text-muted); font-family: var(--font-code); max-width: 320px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+
+    /* ============================================================
+       LAYOUT
+    ============================================================ */
+    #app { display: flex; flex-direction: column; height: 100vh; }
+    #main-content { display: flex; flex: 1; overflow: hidden; }
+    .panel { display: flex; flex-direction: column; background: var(--bg-surface); border-right: 1px solid var(--border); overflow: hidden; }
+    .panel:last-child { border-right: none; }
+    #panel-editor { flex: 0 0 40%; min-width: 300px; }
+    #panel-middle  { flex: 1; min-width: 240px; }
+    #panel-right   { flex: 0 0 30%; min-width: 240px; }
+
+    .panel-header { display: flex; align-items: center; gap: 8px; padding: 0 14px; height: 38px; background: var(--bg-elevated); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .panel-title { font-size: 11px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-secondary); flex: 1; }
+    .panel-tab-bar { display: flex; align-items: center; gap: 2px; padding: 0 12px; height: 36px; border-bottom: 1px solid var(--border); background: var(--bg-surface); flex-shrink: 0; }
+    .ptab { padding: 4px 10px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 500; color: var(--text-muted); cursor: pointer; transition: var(--transition); border: none; background: none; font-family: var(--font-ui); }
+    .ptab:hover { color: var(--text-secondary); background: var(--bg-elevated); }
+    .ptab.active { color: var(--text-primary); background: var(--bg-active); }
+    .panel-body { flex: 1; overflow: auto; position: relative; }
+    .code-scroll { overflow: auto; height: 100%; }
+
+    /* ============================================================
+       EDITOR AREA  — plain textarea, no overlay
+    ============================================================ */
+    #editor-container {
+      display: flex;
+      flex: 1;
+      height: 100%;
+      background: #0d0f18;
+      overflow: hidden;
+    }
+
+    /* Line numbers */
+    #line-numbers {
+      padding: 14px 0; min-width: 46px;
+      background: #11131d; border-right: 1px solid var(--border);
+      font-family: var(--font-code); font-size: 12.5px; line-height: 1.72;
+      color: var(--text-muted); user-select: none; overflow: hidden;
+      flex-shrink: 0; text-align: right;
+    }
+    #line-numbers span { display: block; padding: 0 10px 0 4px; }
+    #line-numbers span.active-line { color: var(--accent); }
+
+    /* Plain textarea — clean readable text */
+    #code-editor {
+      flex: 1;
+      background: #0d0f18;
+      border: none; outline: none; resize: none;
+      font-family: var(--font-code); font-size: 13px; line-height: 1.72;
+      color: #e8ecf5;
+      caret-color: var(--accent);
+      padding: 14px 16px;
+      tab-size: 4;
+      white-space: pre;
+      overflow-wrap: normal;
+      overflow: auto;
+    }
+    #code-editor::placeholder { color: var(--text-muted); font-style: italic; }
+    #code-editor::selection   { background: rgba(108,99,255,0.35); }
+    #code-editor:focus        { background: #0f1120; }
+
+    /* ============================================================
+       AUTOCOMPLETE DROPDOWN
+    ============================================================ */
+    #autocomplete-dropdown {
+      position: fixed;
+      display: none;
+      z-index: 9999;
+      min-width: 280px;
+      max-height: 260px;
+      overflow-y: auto;
+      background: #1a1e30;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-md);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.7), 0 0 20px var(--accent-glow);
+      padding: 4px;
+    }
+    #autocomplete-dropdown.visible { display: block; }
+
+    .ac-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer; transition: background 0.1s;
+      font-family: var(--font-code); font-size: 12px;
+    }
+    .ac-item:hover, .ac-item.selected { background: var(--bg-active); }
+    .ac-item .ac-icon {
+      width: 20px; height: 20px; border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; flex-shrink: 0;
+      font-family: var(--font-ui);
+    }
+    .ac-icon.kw   { background: rgba(167,139,250,0.2); color: var(--purple); }
+    .ac-icon.snip { background: rgba(74,222,128,0.15); color: var(--green); }
+    .ac-icon.type { background: rgba(96,165,250,0.15); color: var(--blue); }
+    .ac-icon.var  { background: rgba(251,146,60,0.15); color: var(--orange); }
+
+    .ac-label { flex: 1; color: var(--text-primary); }
+    .ac-label em { color: var(--accent); font-style: normal; font-weight: 700; }
+    .ac-detail { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+    .ac-kind { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: var(--bg-elevated); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+    /* Hint bar inside dropdown */
+    .ac-hints {
+      display: flex; gap: 10px; padding: 5px 10px;
+      border-top: 1px solid var(--border); margin-top: 2px;
+      font-size: 10px; color: var(--text-muted);
+    }
+    .ac-hints kbd {
+      background: var(--bg-elevated); border: 1px solid var(--border);
+      border-radius: 3px; padding: 1px 5px; font-family: var(--font-ui);
+      color: var(--text-secondary); font-size: 9px;
+    }
+
+    /* ============================================================
+       SNIPPET PREVIEW TOOLTIP
+    ============================================================ */
+    #snippet-preview {
+      position: fixed; z-index: 10000; display: none;
+      background: #0e1120; border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 10px 14px;
+      font-family: var(--font-code); font-size: 11px; line-height: 1.7;
+      color: var(--text-secondary); white-space: pre; max-width: 340px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.6);
+      pointer-events: none;
+    }
+    #snippet-preview .sp-title { font-family: var(--font-ui); font-size: 10px; color: var(--accent); font-weight: 600; margin-bottom: 6px; }
+
+    /* ============================================================
+       EDITOR INFO BAR  (below editor)
+    ============================================================ */
+    #editor-infobar {
+      display: flex; align-items: center; gap: 12px;
+      padding: 0 12px; height: 26px; flex-shrink: 0;
+      background: var(--bg-elevated); border-top: 1px solid var(--border);
+      font-size: 11px; color: var(--text-muted); font-family: var(--font-code);
+    }
+    #editor-infobar span { display: flex; align-items: center; gap: 4px; }
+    #cursor-pos { color: var(--text-secondary); }
+    #char-count { margin-left: auto; }
+
+    /* ============================================================
+       CHEATSHEET PANEL
+    ============================================================ */
+    #cheatsheet {
+      padding: 10px 12px; font-size: 12px;
+    }
+    .cs-section { margin-bottom: 14px; }
+    .cs-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: var(--accent); margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+    .cs-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
+    .cs-code { font-family: var(--font-code); font-size: 11px; color: var(--purple); flex-shrink: 0; min-width: 60px; }
+    .cs-desc { color: var(--text-muted); font-size: 11px; line-height: 1.4; }
+    .cs-snippet-btn {
+      margin-left: auto; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 600;
+      background: var(--bg-active); color: var(--accent); border: 1px solid var(--border);
+      cursor: pointer; font-family: var(--font-ui); transition: var(--transition); white-space: nowrap; flex-shrink: 0;
+    }
+    .cs-snippet-btn:hover { background: var(--accent); color: #fff; }
+
+    /* ============================================================
+       TOKEN STREAM
+    ============================================================ */
+    #token-stream { padding: 10px; display: flex; flex-wrap: wrap; gap: 5px; align-content: flex-start; }
+    .token-badge {
+      display: inline-flex; flex-direction: column; align-items: center;
+      padding: 3px 7px; border-radius: var(--radius-sm);
+      font-family: var(--font-code); font-size: 10px; line-height: 1.3;
+      border: 1px solid transparent; animation: fadeInUp 0.12s ease both; cursor: default;
+    }
+    .token-badge:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+    .token-badge .tok-val { font-weight: 600; }
+    .token-badge .tok-type { font-size: 8px; opacity: 0.65; letter-spacing: 0.3px; }
+    @keyframes fadeInUp { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+    .tok-keyword { background: rgba(167,139,250,0.15); color: var(--purple); border-color: rgba(167,139,250,0.25); }
+    .tok-type    { background: rgba(96,165,250,0.15);  color: var(--blue);   border-color: rgba(96,165,250,0.25); }
+    .tok-literal { background: rgba(74,222,128,0.12);  color: var(--green);  border-color: rgba(74,222,128,0.2); }
+    .tok-ident   { background: rgba(251,146,60,0.12);  color: var(--orange); border-color: rgba(251,146,60,0.2); }
+    .tok-op      { background: rgba(244,114,182,0.12); color: var(--pink);   border-color: rgba(244,114,182,0.2); }
+    .tok-sep     { background: rgba(34,211,238,0.1);   color: var(--cyan);   border-color: rgba(34,211,238,0.2); }
+    .tok-string  { background: rgba(250,204,21,0.12);  color: var(--yellow); border-color: rgba(250,204,21,0.2); }
+
+    /* ============================================================
+       AST TREE
+    ============================================================ */
+    #ast-tree { padding: 10px; font-family: var(--font-code); font-size: 12px; }
+    .ast-node { margin: 2px 0; }
+    .ast-node-header { display: flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: var(--radius-sm); cursor: pointer; transition: background 0.1s; user-select: none; }
+    .ast-node-header:hover { background: var(--bg-hover); }
+    .ast-toggle { width: 13px; height: 13px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 9px; flex-shrink: 0; transition: transform 0.15s; }
+    .ast-node.collapsed .ast-toggle { transform: rotate(-90deg); }
+    .ast-no-children .ast-toggle { visibility: hidden; }
+    .ast-node-type { font-weight: 600; color: var(--purple); }
+    .ast-node-prop { color: var(--text-secondary); font-size: 10px; }
+    .ast-node-val  { color: var(--green); }
+    .ast-children  { margin-left: 18px; border-left: 1px solid var(--border); padding-left: 7px; animation: expandDown 0.12s ease; }
+    @keyframes expandDown { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:translateY(0); } }
+
+    /* ============================================================
+       SYMBOL TABLE
+    ============================================================ */
+    #symbol-table-view { padding: 10px; }
+    .sym-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .sym-table th { text-align: left; padding: 7px 10px; color: var(--text-muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; border-bottom: 1px solid var(--border); font-weight: 600; }
+    .sym-table td { padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); font-family: var(--font-code); }
+    .sym-table tr:hover td { background: var(--bg-hover); }
+    .sym-type-badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 600; }
+    .sym-INT     { background: var(--blue-bg);  color: var(--blue); }
+    .sym-FLOAT   { background: rgba(34,211,238,0.12); color: var(--cyan); }
+    .sym-VARCHAR { background: var(--yellow-bg); color: var(--yellow); }
+    .sym-BOOLEAN { background: var(--green-bg);  color: var(--green); }
+
+    /* ============================================================
+       PYTHON CODE OUTPUT
+    ============================================================ */
+    #python-code { padding: 14px; font-family: var(--font-code); font-size: 12.5px; line-height: 1.7; color: var(--text-primary); white-space: pre; }
+    .py-kw  { color: #ff79c6; font-weight: 600; }
+    .py-fn  { color: #50fa7b; }
+    .py-num { color: #bd93f9; }
+    .py-str { color: #f1fa8c; }
+
+    /* ============================================================
+       EXECUTION OUTPUT
+    ============================================================ */
+    #exec-output { padding: 14px; font-family: var(--font-code); font-size: 13px; line-height: 1.8; background: #080a0e; height: 100%; }
+    .output-line { display: flex; align-items: flex-start; gap: 10px; animation: fadeInUp 0.1s ease both; }
+    .output-prompt { color: var(--green); font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+    .output-value  { color: var(--text-primary); }
+
+    /* ============================================================
+       ERROR PANEL
+    ============================================================ */
+    #error-panel { padding: 14px; }
+    .error-card { border: 1px solid rgba(248,113,113,0.3); border-radius: var(--radius-md); background: rgba(248,113,113,0.06); padding: 14px; animation: fadeInUp 0.2s ease; }
+    .error-phase-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; background: rgba(248,113,113,0.15); color: var(--red); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 9px; }
+    .error-message { font-family: var(--font-code); font-size: 12px; color: #fca5a5; line-height: 1.6; white-space: pre-wrap; }
+
+    /* ============================================================
+       EMPTY STATES
+    ============================================================ */
+    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 28px; text-align: center; color: var(--text-muted); gap: 9px; }
+    .empty-state-icon { font-size: 32px; opacity: 0.35; }
+    .empty-state-text { font-size: 12px; line-height: 1.6; }
+
+    /* ============================================================
+       STATUS BAR
+    ============================================================ */
+    #statusbar { display: flex; align-items: center; gap: 14px; padding: 0 18px; height: 25px; background: var(--accent); font-size: 11px; font-weight: 500; color: rgba(255,255,255,0.9); flex-shrink: 0; }
+    #statusbar.error   { background: #dc2626; }
+    #statusbar.success { background: #16a34a; }
+    .status-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+    /* ============================================================
+       MISC
+    ============================================================ */
+    .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .resize-handle { width: 4px; background: var(--border); cursor: col-resize; flex-shrink: 0; transition: background 0.2s; }
+    .resize-handle:hover, .resize-handle.dragging { background: var(--accent); }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ===================== TOP BAR ===================== -->
+  <div id="topbar">
+    <div class="logo">
+      <div class="logo-icon">&#x25C6;</div>
+      <div>
+        <div class="logo-text">Reefam SQL Compiler Studio</div>
+        <div class="logo-sub">SQL-Inspired Language &rarr; Python</div>
+      </div>
+    </div>
+
+    <div class="topbar-sep"></div>
+
+    <label for="sample-select" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">Load Sample:</label>
+    <select id="sample-select">
+      <option value="">&#8212; Choose a sample &#8212;</option>
+      <option value="simple_calc">Simple Calculator</option>
+      <option value="addition">Addition (Sum 1..n)</option>
+      <option value="factorial">Factorial (n=5)</option>
+      <option value="factorial_step">Factorial with Steps</option>
+      <option value="fibonacci">Fibonacci (n=5)</option>
+      <option value="power_calc">Power Calculation (2&#179;)</option>
+      <option value="max_of_two">Max of Two Numbers</option>
+      <option value="running_counter">Running Counter</option>
+    </select>
+
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" id="btn-new" onclick="newFile()" title="New file (Ctrl+N)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        New
+      </button>
+      <button class="btn btn-secondary" id="btn-clear" onclick="clearEditor()" title="Clear editor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
+        Clear
+      </button>
+      <div class="topbar-sep"></div>
+      <button class="btn btn-primary" id="btn-compile" onclick="doCompile()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        Compile
+      </button>
+      <button class="btn btn-run" id="btn-run" onclick="doRun()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+        Compile &amp; Run
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================== PHASE BAR ===================== -->
+  <div id="phase-bar">
+    <div class="phase-step" id="ph-lexer"><div class="pd"></div> Lexer</div>
+    <div class="phase-arrow">&rsaquo;</div>
+    <div class="phase-step" id="ph-parser"><div class="pd"></div> Parser</div>
+    <div class="phase-arrow">&rsaquo;</div>
+    <div class="phase-step" id="ph-semantic"><div class="pd"></div> Semantic</div>
+    <div class="phase-arrow">&rsaquo;</div>
+    <div class="phase-step" id="ph-codegen"><div class="pd"></div> Code Gen</div>
+    <div class="phase-arrow">&rsaquo;</div>
+    <div class="phase-step" id="ph-execute"><div class="pd"></div> Execute</div>
+    <div id="phase-status-text">Ready &mdash; write or load Reefam SQL code, then click Compile or Run</div>
+  </div>
+
+  <!-- ===================== MAIN ===================== -->
+  <div id="main-content">
+
+    <!-- ==== LEFT: EDITOR ==== -->
+    <div class="panel" id="panel-editor">
+      <div class="panel-header">
+        <span style="font-size:13px;">&#x270F;</span>
+        <span class="panel-title">Reefam SQL Editor</span>
+        <span style="font-size:10px;color:var(--text-muted);font-family:var(--font-code);">Ctrl+Space for autocomplete</span>
+      </div>
+      <div class="panel-body" style="padding:0; overflow:hidden; display:flex; flex-direction:column;">
+        <!-- Editor wrapper -->
+        <div id="editor-container">
+          <div id="line-numbers"><span>1</span></div>
+          <div id="highlight-layer" style="display:none;"></div>
+          <textarea
+            id="code-editor"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            placeholder="Write Reefam SQL code here..."
+          ></textarea>
+        </div>
+        <!-- Info bar -->
+        <div id="editor-infobar">
+          <span id="cursor-pos">Ln 1, Col 1</span>
+          <span style="color:var(--border);">|</span>
+          <span id="word-under-cursor" style="color:var(--accent);"></span>
+          <span id="char-count" style="margin-left:auto;">0 chars</span>
+          <span style="color:var(--border);">|</span>
+          <span style="color:var(--text-muted);">.ql</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="resize-handle" id="resize-1"></div>
+
+    <!-- ==== MIDDLE: TOKENS / AST / SYMBOLS / CHEATSHEET ==== -->
+    <div class="panel" id="panel-middle">
+      <div class="panel-tab-bar">
+        <button class="ptab active" id="tab-tokens"   onclick="switchMiddleTab('tokens')">&#x1F4CA; Tokens</button>
+        <button class="ptab"        id="tab-ast"      onclick="switchMiddleTab('ast')">&#x1F333; AST</button>
+        <button class="ptab"        id="tab-symbols"  onclick="switchMiddleTab('symbols')">&#x1F4CB; Symbols</button>
+        <button class="ptab"        id="tab-cheat"    onclick="switchMiddleTab('cheat')">&#x1F4D6; Cheatsheet</button>
+      </div>
+      <div class="panel-body">
+        <div id="view-tokens" class="code-scroll" style="height:100%;">
+          <div id="token-stream"><div class="empty-state"><div class="empty-state-icon">&#x1F524;</div><div class="empty-state-text">Token stream appears here after compilation</div></div></div>
+        </div>
+        <div id="view-ast" class="code-scroll" style="height:100%;display:none;">
+          <div id="ast-tree"><div class="empty-state"><div class="empty-state-icon">&#x1F333;</div><div class="empty-state-text">AST appears here after compilation</div></div></div>
+        </div>
+        <div id="view-symbols" style="height:100%;display:none;overflow:auto;">
+          <div id="symbol-table-view"><div class="empty-state"><div class="empty-state-icon">&#x1F4CB;</div><div class="empty-state-text">Symbol table appears here after semantic analysis</div></div></div>
+        </div>
+        <div id="view-cheat" class="code-scroll" style="height:100%;display:none;">
+          <div id="cheatsheet">
+            <div class="cs-section">
+              <div class="cs-title">Variable Declaration</div>
+              <div class="cs-row"><div class="cs-code">INSERT</div><div class="cs-desc"><code style="color:var(--purple);font-size:10px;font-family:var(--font-code)">INSERT INTO Runtime (Id, Type) VALUES (name, TYPE, value);</code><br/>Declares a variable with a type and initial value.</div><button class="cs-snippet-btn" onclick="insertSnippet('insert')">Insert</button></div>
+            </div>
+            <div class="cs-section">
+              <div class="cs-title">Assignment / Update</div>
+              <div class="cs-row"><div class="cs-code">UPDATE</div><div class="cs-desc"><code style="color:var(--purple);font-size:10px;font-family:var(--font-code)">UPDATE Runtime SET Val = expr WHERE Id = name;</code><br/>Updates a variable. Add <code style="color:var(--orange);font-size:10px;font-family:var(--font-code)">AND cond</code> for conditional update.</div><button class="cs-snippet-btn" onclick="insertSnippet('update')">Insert</button></div>
+            </div>
+            <div class="cs-section">
+              <div class="cs-title">Print / Output</div>
+              <div class="cs-row"><div class="cs-code">SELECT</div><div class="cs-desc"><code style="color:var(--purple);font-size:10px;font-family:var(--font-code)">SELECT PRINT(expr);</code><br/>Prints the value of an expression. Add <code style="color:var(--orange);font-size:10px;font-family:var(--font-code)">WHERE cond</code> for conditional print.</div><button class="cs-snippet-btn" onclick="insertSnippet('select')">Insert</button></div>
+            </div>
+            <div class="cs-section">
+              <div class="cs-title">Loop</div>
+              <div class="cs-row"><div class="cs-code">WHILE</div><div class="cs-desc"><code style="color:var(--purple);font-size:10px;font-family:var(--font-code)">WHILE EXISTS (SELECT FROM Runtime WHERE cond) BEGIN ... END;</code><br/>Loops while the condition is true.</div><button class="cs-snippet-btn" onclick="insertSnippet('while')">Insert</button></div>
+            </div>
+            <div class="cs-section">
+              <div class="cs-title">Data Types</div>
+              <div class="cs-row"><div class="cs-code" style="color:var(--blue);">INT</div><div class="cs-desc">Integer number (e.g. <code style="font-family:var(--font-code);font-size:10px;color:var(--orange)">5</code>, <code style="font-family:var(--font-code);font-size:10px;color:var(--orange)">-3</code>)</div></div>
+              <div class="cs-row"><div class="cs-code" style="color:var(--blue);">FLOAT</div><div class="cs-desc">Decimal number (e.g. <code style="font-family:var(--font-code);font-size:10px;color:var(--orange)">3.14</code>)</div></div>
+              <div class="cs-row"><div class="cs-code" style="color:var(--blue);">VARCHAR</div><div class="cs-desc">String (e.g. <code style="font-family:var(--font-code);font-size:10px;color:var(--yellow)">"hello"</code>)</div></div>
+              <div class="cs-row"><div class="cs-code" style="color:var(--blue);">BOOLEAN</div><div class="cs-desc">Boolean — used for flags</div></div>
+            </div>
+            <div class="cs-section">
+              <div class="cs-title">Operators</div>
+              <div class="cs-row"><div class="cs-code" style="color:var(--pink);">+ - * /</div><div class="cs-desc">Arithmetic operators</div></div>
+              <div class="cs-row"><div class="cs-code" style="color:var(--pink);">== != &lt; &gt; &lt;= &gt;=</div><div class="cs-desc">Comparison operators (for conditions)</div></div>
+            </div>
+            <div class="cs-section">
+              <div class="cs-title">Keyboard Shortcuts</div>
+              <div class="cs-row"><div class="cs-code">Ctrl+Space</div><div class="cs-desc">Open autocomplete</div></div>
+              <div class="cs-row"><div class="cs-code">Tab / Enter</div><div class="cs-desc">Accept autocomplete suggestion</div></div>
+              <div class="cs-row"><div class="cs-code">Escape</div><div class="cs-desc">Close autocomplete</div></div>
+              <div class="cs-row"><div class="cs-code">Ctrl+Enter</div><div class="cs-desc">Compile &amp; Run</div></div>
+              <div class="cs-row"><div class="cs-code">Ctrl+B</div><div class="cs-desc">Compile only</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="resize-handle" id="resize-2"></div>
+
+    <!-- ==== RIGHT: PYTHON / OUTPUT / ERRORS ==== -->
+    <div class="panel" id="panel-right">
+      <div class="panel-tab-bar">
+        <button class="ptab active" id="tab-python"  onclick="switchRightTab('python')">&#x1F40D; Python</button>
+        <button class="ptab"        id="tab-output"  onclick="switchRightTab('output')">&#x1F5A5; Output</button>
+        <button class="ptab"        id="tab-error"   onclick="switchRightTab('error')">&#x26A0; Errors</button>
+      </div>
+      <div class="panel-body">
+        <div id="view-python" class="code-scroll" style="height:100%;">
+          <pre id="python-code"><div class="empty-state"><div class="empty-state-icon">&#x1F40D;</div><div class="empty-state-text">Generated Python code appears here after compilation</div></div></pre>
+        </div>
+        <div id="view-output" style="height:100%;display:none;overflow:auto;">
+          <div id="exec-output"><div class="empty-state"><div class="empty-state-icon">&#x1F5A5;</div><div class="empty-state-text">Program output appears here after "Compile &amp; Run"</div></div></div>
+        </div>
+        <div id="view-error" style="height:100%;display:none;overflow:auto;">
+          <div id="error-panel"><div class="empty-state"><div class="empty-state-icon">&#x2705;</div><div class="empty-state-text">No errors yet</div></div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===================== STATUS BAR ===================== -->
+  <div id="statusbar">
+    <div class="status-dot"></div>
+    <span id="status-text">Reefam SQL Compiler Studio &mdash; Ready</span>
+    <span style="margin-left:auto;display:flex;gap:14px;">
+      <span id="token-count" style="opacity:0.7;">Tokens: &mdash;</span>
+      <span style="opacity:0.7;">Reefam SQL v1.0</span>
+    </span>
+  </div>
+
+</div>
+
+<!-- ===================== AUTOCOMPLETE DROPDOWN ===================== -->
+<div id="autocomplete-dropdown">
+  <div id="ac-list"></div>
+  <div class="ac-hints">
+    <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Navigate</span>
+    <span><kbd>Tab</kbd>/<kbd>Enter</kbd> Accept</span>
+    <span><kbd>Esc</kbd> Close</span>
+  </div>
+</div>
+
+<!-- ===================== SNIPPET PREVIEW ===================== -->
+<div id="snippet-preview">
+  <div class="sp-title" id="sp-title"></div>
+  <div id="sp-body"></div>
+</div>
+
+<script>
+// ============================================================
+//  SAMPLES
+// ============================================================
+const SAMPLES = {
+  simple_calc:`INSERT INTO Runtime (Id, Type) VALUES (a, INT, 10);
+INSERT INTO Runtime (Id, Type) VALUES (b, INT, 20);
+INSERT INTO Runtime (Id, Type) VALUES (sum, INT, 0);
+
+UPDATE Runtime SET Val = a + b WHERE Id = sum;
+
+SELECT PRINT(sum);`,
+
+  addition:`INSERT INTO Runtime (Id, Type) VALUES (n, INT, 5);
+INSERT INTO Runtime (Id, Type) VALUES (sum, INT, 0);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE n > 0) BEGIN
+    UPDATE Runtime SET Val = sum + n WHERE Id = sum;
+    UPDATE Runtime SET Val = n - 1 WHERE Id = n;
+END;
+
+SELECT PRINT(sum);`,
+
+  factorial:`INSERT INTO Runtime (Id, Type) VALUES (n, INT, 5);
+INSERT INTO Runtime (Id, Type) VALUES (fact, INT, 1);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE n > 1) BEGIN
+    UPDATE Runtime SET Val = fact * n WHERE Id = fact;
+    UPDATE Runtime SET Val = n - 1 WHERE Id = n;
+END;
+
+SELECT PRINT(fact);`,
+
+  factorial_step:`INSERT INTO Runtime (Id, Type) VALUES (n, INT, 5);
+INSERT INTO Runtime (Id, Type) VALUES (fact, INT, 1);
+INSERT INTO Runtime (Id, Type) VALUES (step, INT, 1);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE n > 1) BEGIN
+
+    UPDATE Runtime SET Val = fact * n WHERE Id = fact;
+    UPDATE Runtime SET Val = step + 1 WHERE Id = step;
+    UPDATE Runtime SET Val = n - 1 WHERE Id = n;
+
+END;
+
+SELECT PRINT(fact);
+SELECT PRINT(step);`,
+
+  fibonacci:`INSERT INTO Runtime (Id, Type) VALUES (a, INT, 0);
+INSERT INTO Runtime (Id, Type) VALUES (b, INT, 1);
+INSERT INTO Runtime (Id, Type) VALUES (i, INT, 0);
+INSERT INTO Runtime (Id, Type) VALUES (n, INT, 5);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE i < n) BEGIN
+    UPDATE Runtime SET Val = b WHERE Id = a;
+    UPDATE Runtime SET Val = a + b WHERE Id = b;
+    UPDATE Runtime SET Val = i + 1 WHERE Id = i;
+END;
+
+SELECT PRINT(b);`,
+
+  power_calc:`INSERT INTO Runtime (Id, Type) VALUES (base, INT, 2);
+INSERT INTO Runtime (Id, Type) VALUES (exp, INT, 3);
+INSERT INTO Runtime (Id, Type) VALUES (result, INT, 1);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE exp > 0) BEGIN
+    UPDATE Runtime SET Val = result * base WHERE Id = result;
+    UPDATE Runtime SET Val = exp - 1 WHERE Id = exp;
+END;
+
+SELECT PRINT(result);`,
+
+  max_of_two:`INSERT INTO Runtime (Id, Type) VALUES (a, INT, 10);
+INSERT INTO Runtime (Id, Type) VALUES (b, INT, 20);
+INSERT INTO Runtime (Id, Type) VALUES (max, INT, 0);
+
+UPDATE Runtime SET Val = a WHERE Id = max AND a > b;
+UPDATE Runtime SET Val = b WHERE Id = max AND b >= a;
+
+SELECT PRINT(max);`,
+
+  running_counter:`INSERT INTO Runtime (Id, Type) VALUES (i, INT, 1);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE i <= 3) BEGIN
+    SELECT PRINT(i);
+    UPDATE Runtime SET Val = i + 1 WHERE Id = i;
+END;`
+};
+
+// ============================================================
+//  SNIPPET TEMPLATES  (with cursor marker §)
+// ============================================================
+const SNIPPETS = {
+  insert: {
+    label: 'INSERT INTO Runtime (Id, Type) VALUES (name, TYPE, value);',
+    code: 'INSERT INTO Runtime (Id, Type) VALUES (§varName, INT, 0);',
+    desc: 'Declare a variable'
+  },
+  update: {
+    label: 'UPDATE Runtime SET Val = expr WHERE Id = name;',
+    code: 'UPDATE Runtime SET Val = §expr WHERE Id = varName;',
+    desc: 'Assign / update a variable'
+  },
+  update_cond: {
+    label: 'UPDATE Runtime SET Val = expr WHERE Id = name AND cond;',
+    code: 'UPDATE Runtime SET Val = §expr WHERE Id = varName AND varName > 0;',
+    desc: 'Conditional assignment'
+  },
+  select: {
+    label: 'SELECT PRINT(expr);',
+    code: 'SELECT PRINT(§varName);',
+    desc: 'Print expression'
+  },
+  select_cond: {
+    label: 'SELECT PRINT(expr) WHERE cond;',
+    code: 'SELECT PRINT(§varName) WHERE varName > 0;',
+    desc: 'Conditional print'
+  },
+  while: {
+    label: 'WHILE EXISTS (...) BEGIN ... END;',
+    code: 'WHILE EXISTS (SELECT FROM Runtime WHERE §var > 0) BEGIN\n    \nEND;',
+    desc: 'Loop while condition'
+  },
+  program: {
+    label: 'Full program skeleton',
+    code: `INSERT INTO Runtime (Id, Type) VALUES (§n, INT, 10);
+INSERT INTO Runtime (Id, Type) VALUES (result, INT, 0);
+
+WHILE EXISTS (SELECT FROM Runtime WHERE n > 0) BEGIN
+    UPDATE Runtime SET Val = n - 1 WHERE Id = n;
+END;
+
+SELECT PRINT(result);`,
+    desc: 'Program skeleton with loop'
+  }
+};
+
+// ============================================================
+//  KEYWORD COMPLETIONS
+// ============================================================
+const KW_COMPLETIONS = [
+  { kind:'snip', label:'INSERT INTO Runtime ...', insert: SNIPPETS.insert.code, detail:'Declare variable', preview: SNIPPETS.insert },
+  { kind:'snip', label:'UPDATE Runtime SET ...', insert: SNIPPETS.update.code, detail:'Update variable', preview: SNIPPETS.update },
+  { kind:'snip', label:'UPDATE ... AND condition', insert: SNIPPETS.update_cond.code, detail:'Conditional update', preview: SNIPPETS.update_cond },
+  { kind:'snip', label:'SELECT PRINT(...)', insert: SNIPPETS.select.code, detail:'Print value', preview: SNIPPETS.select },
+  { kind:'snip', label:'SELECT PRINT(...) WHERE', insert: SNIPPETS.select_cond.code, detail:'Conditional print', preview: SNIPPETS.select_cond },
+  { kind:'snip', label:'WHILE EXISTS (...) BEGIN END', insert: SNIPPETS.while.code, detail:'Loop', preview: SNIPPETS.while },
+  { kind:'kw', label:'INSERT', insert:'INSERT ', detail:'keyword' },
+  { kind:'kw', label:'INTO',   insert:'INTO ',   detail:'keyword' },
+  { kind:'kw', label:'Runtime',insert:'Runtime ',detail:'keyword' },
+  { kind:'kw', label:'VALUES', insert:'VALUES ', detail:'keyword' },
+  { kind:'kw', label:'UPDATE', insert:'UPDATE ', detail:'keyword' },
+  { kind:'kw', label:'SET',    insert:'SET ',    detail:'keyword' },
+  { kind:'kw', label:'Val',    insert:'Val ',    detail:'keyword' },
+  { kind:'kw', label:'WHERE',  insert:'WHERE ',  detail:'keyword' },
+  { kind:'kw', label:'Id',     insert:'Id ',     detail:'keyword' },
+  { kind:'kw', label:'AND',    insert:'AND ',    detail:'keyword' },
+  { kind:'kw', label:'SELECT', insert:'SELECT ', detail:'keyword' },
+  { kind:'kw', label:'PRINT',  insert:'PRINT(',  detail:'keyword' },
+  { kind:'kw', label:'WHILE',  insert:'WHILE ',  detail:'keyword' },
+  { kind:'kw', label:'EXISTS', insert:'EXISTS ', detail:'keyword' },
+  { kind:'kw', label:'FROM',   insert:'FROM ',   detail:'keyword' },
+  { kind:'kw', label:'BEGIN',  insert:'BEGIN\n    ', detail:'keyword' },
+  { kind:'kw', label:'END',    insert:'END;',    detail:'keyword' },
+  { kind:'type', label:'INT',     insert:'INT',     detail:'data type' },
+  { kind:'type', label:'FLOAT',   insert:'FLOAT',   detail:'data type' },
+  { kind:'type', label:'VARCHAR', insert:'VARCHAR', detail:'data type' },
+  { kind:'type', label:'BOOLEAN', insert:'BOOLEAN', detail:'data type' },
+];
+
+// ============================================================
+//  EDITOR SETUP
+// ============================================================
+const editor      = document.getElementById('code-editor');
+const lineNums    = document.getElementById('line-numbers');
+const cursorPosEl = document.getElementById('cursor-pos');
+const charCountEl = document.getElementById('char-count');
+const wordEl      = document.getElementById('word-under-cursor');
+
+function updateEditor() {
+  // Line numbers
+  const lines = editor.value.split('\n');
+  const curLine = getCurrentLine();
+  lineNums.innerHTML = lines.map((_, i) =>
+    `<span class="${i+1 === curLine ? 'active-line' : ''}">${i+1}</span>`
+  ).join('');
+
+  // Keep line numbers scroll in sync
+  lineNums.scrollTop = editor.scrollTop;
+
+  // Char count
+  charCountEl.textContent = editor.value.length + ' chars';
+}
+
+function updateCursor() {
+  const text  = editor.value.substring(0, editor.selectionStart);
+  const lines = text.split('\n');
+  const ln    = lines.length;
+  const col   = lines[lines.length-1].length + 1;
+  cursorPosEl.textContent = `Ln ${ln}, Col ${col}`;
+
+  // Word under cursor
+  const word = getWordBeforeCursor();
+  wordEl.textContent = word ? word : '';
+
+  updateEditor();
+}
+
+function getCurrentLine() {
+  return editor.value.substring(0, editor.selectionStart).split('\n').length;
+}
+
+function getWordBeforeCursor() {
+  const before = editor.value.substring(0, editor.selectionStart);
+  const m = before.match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  return m ? m[0] : '';
+}
+
+function getWordStartPos() {
+  const before = editor.value.substring(0, editor.selectionStart);
+  const m = before.match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  if (!m) return editor.selectionStart;
+  return editor.selectionStart - m[0].length;
+}
+
+// Sync line numbers on scroll
+editor.addEventListener('scroll', () => {
+  lineNums.scrollTop = editor.scrollTop;
+});
+
+editor.addEventListener('input', () => { updateEditor(); tryAutocomplete(); });
+editor.addEventListener('keyup', updateCursor);
+editor.addEventListener('click', () => { updateCursor(); closeAC(); });
+
+// ============================================================
+//  KEYBOARD SHORTCUTS
+// ============================================================
+editor.addEventListener('keydown', (e) => {
+  // Tab = indent
+  if (e.key === 'Tab' && !acVisible()) {
+    e.preventDefault();
+    insertAtCursor('    ');
+    updateEditor();
+    return;
+  }
+
+  // Ctrl+Space = trigger autocomplete
+  if (e.key === ' ' && e.ctrlKey) {
+    e.preventDefault();
+    showAC('');
+    return;
+  }
+
+  // Ctrl+Enter = run
+  if (e.key === 'Enter' && e.ctrlKey) {
+    e.preventDefault();
+    doRun();
+    return;
+  }
+
+  // Ctrl+B = compile
+  if (e.key === 'b' && e.ctrlKey) {
+    e.preventDefault();
+    doCompile();
+    return;
+  }
+
+  // Ctrl+N = new
+  if (e.key === 'n' && e.ctrlKey) {
+    e.preventDefault();
+    newFile();
+    return;
+  }
+
+  // Auto-close brackets
+  if (e.key === '(') {
+    e.preventDefault();
+    insertAtCursor('(', ')');
+    updateEditor();
+    return;
+  }
+  if (e.key === '"') {
+    e.preventDefault();
+    insertAtCursor('"', '"');
+    updateEditor();
+    return;
+  }
+  if (e.key === "'") {
+    e.preventDefault();
+    insertAtCursor("'", "'");
+    updateEditor();
+    return;
+  }
+
+  // Autocomplete navigation
+  if (acVisible()) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); acMove(1); return; }
+    if (e.key === 'ArrowUp')   { e.preventDefault(); acMove(-1); return; }
+    if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); acAccept(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); closeAC(); return; }
+  }
+});
+
+function insertAtCursor(before, after='') {
+  const start = editor.selectionStart;
+  const end   = editor.selectionEnd;
+  const selected = editor.value.substring(start, end);
+  editor.value = editor.value.substring(0, start) + before + selected + after + editor.value.substring(end);
+  editor.selectionStart = editor.selectionEnd = start + before.length + selected.length;
+}
+
+// ============================================================
+//  AUTOCOMPLETE ENGINE
+// ============================================================
+const dropdown = document.getElementById('autocomplete-dropdown');
+const acList   = document.getElementById('ac-list');
+let acItems    = [];
+let acIndex    = -1;
+// Live-declared identifiers scraped from editor
+let userVars   = [];
+
+function acVisible() {
+  return dropdown.classList.contains('visible');
+}
+
+function tryAutocomplete() {
+  const word = getWordBeforeCursor();
+  if (word.length >= 1) {
+    showAC(word);
+  } else {
+    closeAC();
+  }
+}
+
+function showAC(filter) {
+  // Collect user-declared identifiers from editor
+  userVars = [];
+  const matches = editor.value.matchAll(/INSERT INTO Runtime \(Id, Type\) VALUES \((\w+)/g);
+  for (const m of matches) { if (!userVars.includes(m[1])) userVars.push(m[1]); }
+
+  // Build completions
+  const varCompletions = userVars.map(v => ({ kind:'var', label: v, insert: v, detail:'variable' }));
+  const allItems = [...KW_COMPLETIONS, ...varCompletions];
+
+  // Filter
+  const q = filter.toLowerCase();
+  acItems = q
+    ? allItems.filter(item => item.label.toLowerCase().includes(q))
+    : allItems;
+
+  if (acItems.length === 0) { closeAC(); return; }
+
+  acIndex = 0;
+  renderAC(filter);
+  positionAC();
+  dropdown.classList.add('visible');
+}
+
+function renderAC(highlight) {
+  const q = highlight.toLowerCase();
+  acList.innerHTML = acItems.map((item, i) => {
+    const iconClass = {snip:'snip', kw:'kw', type:'type', var:'var'}[item.kind] || 'kw';
+    const iconLabel = {snip:'S', kw:'K', type:'T', var:'V'}[item.kind] || 'K';
+    // Highlight matching part
+    let labelHtml = escHtml(item.label);
+    if (q) {
+      const idx = item.label.toLowerCase().indexOf(q);
+      if (idx >= 0) {
+        labelHtml = escHtml(item.label.substring(0,idx))
+          + '<em>' + escHtml(item.label.substring(idx, idx+q.length)) + '</em>'
+          + escHtml(item.label.substring(idx+q.length));
+      }
+    }
+    return `<div class="ac-item${i===acIndex?' selected':''}" data-index="${i}"
+                 onmousedown="acSelectIdx(${i})"
+                 onmouseover="acHoverIdx(${i})">
+      <div class="ac-icon ${iconClass}">${iconLabel}</div>
+      <div class="ac-label">${labelHtml}</div>
+      <div class="ac-detail">${escHtml(item.detail)}</div>
+    </div>`;
+  }).join('');
+
+  // Show snippet preview for selected
+  showSnippetPreview(acItems[acIndex]);
+}
+
+function positionAC() {
+  // Position dropdown near cursor
+  const rect   = editor.getBoundingClientRect();
+  const text   = editor.value.substring(0, editor.selectionStart);
+  const lines  = text.split('\n');
+  const lineH  = 12.5 * 1.72; // font-size * line-height
+  const lineNo = lines.length;
+  const col    = lines[lines.length-1].length;
+  const charW  = 7.5; // approx char width for JetBrains Mono 12.5px
+
+  let x = rect.left + 46 + 14 + col * charW;
+  let y = rect.top  + 14 + lineNo * lineH;
+
+  // Prevent overflow
+  if (x + 290 > window.innerWidth) x = window.innerWidth - 296;
+  if (y + 280 > window.innerHeight) y = y - 280 - lineH;
+
+  dropdown.style.left = x + 'px';
+  dropdown.style.top  = y + 'px';
+}
+
+function acMove(dir) {
+  acIndex = (acIndex + dir + acItems.length) % acItems.length;
+  renderAC(getWordBeforeCursor());
+  // Scroll into view
+  const selected = acList.querySelector('.selected');
+  if (selected) selected.scrollIntoView({ block:'nearest' });
+}
+
+function acHoverIdx(i) {
+  acIndex = i;
+  acList.querySelectorAll('.ac-item').forEach((el,j) => el.classList.toggle('selected', j===i));
+  showSnippetPreview(acItems[i]);
+}
+
+function acSelectIdx(i) {
+  acIndex = i;
+  acAccept();
+}
+
+function acAccept() {
+  if (acIndex < 0 || acIndex >= acItems.length) return;
+  const item  = acItems[acIndex];
+  const word  = getWordBeforeCursor();
+  const start = getWordStartPos();
+  const end   = editor.selectionStart;
+
+  // Build insertion text (replace § with nothing, remember cursor offset)
+  let insertText = item.insert.replace('§', '');
+  const cursorOffset = item.insert.indexOf('§');
+
+  editor.value = editor.value.substring(0, start) + insertText + editor.value.substring(end);
+
+  if (cursorOffset >= 0) {
+    editor.selectionStart = editor.selectionEnd = start + cursorOffset;
+  } else {
+    editor.selectionStart = editor.selectionEnd = start + insertText.length;
+  }
+
+  closeAC();
+  updateEditor();
+  editor.focus();
+}
+
+function closeAC() {
+  dropdown.classList.remove('visible');
+  hideSnippetPreview();
+  acItems = [];
+  acIndex = -1;
+}
+
+// Close on outside click
+document.addEventListener('mousedown', (e) => {
+  if (!dropdown.contains(e.target) && e.target !== editor) closeAC();
+});
+
+// ============================================================
+//  SNIPPET PREVIEW
+// ============================================================
+const snippetPreview = document.getElementById('snippet-preview');
+const spTitle = document.getElementById('sp-title');
+const spBody  = document.getElementById('sp-body');
+
+function showSnippetPreview(item) {
+  if (!item || !item.preview) { hideSnippetPreview(); return; }
+  spTitle.textContent = item.preview.desc;
+  spBody.textContent = item.preview.code.replace('§','');
+  snippetPreview.style.display = 'block';
+
+  // Position to the right of dropdown
+  const dr = dropdown.getBoundingClientRect();
+  let px = dr.right + 8;
+  if (px + 350 > window.innerWidth) px = dr.left - 358;
+  snippetPreview.style.left = px + 'px';
+  snippetPreview.style.top  = dr.top + 'px';
+}
+
+function hideSnippetPreview() {
+  snippetPreview.style.display = 'none';
+}
+
+// ============================================================
+//  INSERT SNIPPET FROM CHEATSHEET
+// ============================================================
+function insertSnippet(key) {
+  const snip = SNIPPETS[key];
+  if (!snip) return;
+  const text   = snip.code.replace('§', '');
+  const cursor = snip.code.indexOf('§');
+  const start  = editor.selectionStart;
+
+  // Add newline before if needed
+  const before = editor.value.substring(0, start);
+  const prefix = (before.length > 0 && !before.endsWith('\n')) ? '\n' : '';
+
+  editor.value = editor.value.substring(0, start) + prefix + text + '\n' + editor.value.substring(start);
+  const newPos = start + prefix.length + (cursor >= 0 ? cursor : text.length);
+  editor.selectionStart = editor.selectionEnd = newPos;
+  updateEditor();
+  editor.focus();
+}
+
+// ============================================================
+//  SAMPLE LOADER
+// ============================================================
+document.getElementById('sample-select').addEventListener('change', (e) => {
+  const key = e.target.value;
+  if (key && SAMPLES[key]) {
+    editor.value = SAMPLES[key];
+    updateEditor();
+    resetPhases();
+    clearResults();
+    setStatus('idle', 'Loaded: ' + e.target.options[e.target.selectedIndex].text);
+    document.getElementById('phase-status-text').textContent = 'Sample loaded \u2014 click Compile or Run';
+  }
+  e.target.value = '';
+});
+
+// ============================================================
+//  NEW FILE
+// ============================================================
+function newFile() {
+  if (editor.value.trim() && !confirm('Clear the editor and start a new file?')) return;
+  editor.value = '';
+  updateEditor();
+  resetPhases();
+  clearResults();
+  setStatus('idle', 'New file created');
+  document.getElementById('phase-status-text').textContent = 'New file \u2014 start writing QueryLang code';
+  editor.focus();
+}
+
+// ============================================================
+//  PANEL TABS
+// ============================================================
+function switchMiddleTab(tab) {
+  ['tokens','ast','symbols','cheat'].forEach(t => {
+    document.getElementById(`view-${t}`).style.display  = t===tab ? '' : 'none';
+    document.getElementById(`tab-${t}`).classList.toggle('active', t===tab);
+  });
+}
+function switchRightTab(tab) {
+  ['python','output','error'].forEach(t => {
+    document.getElementById(`view-${t}`).style.display = t===tab ? '' : 'none';
+    document.getElementById(`tab-${t}`).classList.toggle('active', t===tab);
+  });
+}
+
+// ============================================================
+//  PHASE PROGRESS
+// ============================================================
+const PHASES = ['lexer','parser','semantic','codegen','execute'];
+function resetPhases() {
+  PHASES.forEach(p => { document.getElementById(`ph-${p}`).className='phase-step'; });
+  document.getElementById('phase-status-text').textContent = 'Compiling\u2026';
+}
+function setPhasesDone(upTo) {
+  const idx = PHASES.indexOf(upTo);
+  PHASES.forEach((p,i) => {
+    document.getElementById(`ph-${p}`).className = i<=idx ? 'phase-step done' : 'phase-step';
+  });
+}
+function setPhasesError(errPhase) {
+  const map = {'Lexical Analysis':'lexer','Syntax Analysis':'parser','Semantic Analysis':'semantic','Code Generation':'codegen'};
+  const errKey = map[errPhase]||'lexer';
+  const idx    = PHASES.indexOf(errKey);
+  PHASES.forEach((p,i) => {
+    const el = document.getElementById(`ph-${p}`);
+    el.className = i<idx ? 'phase-step done' : i===idx ? 'phase-step error' : 'phase-step';
+  });
+}
+
+// ============================================================
+//  STATUS BAR
+// ============================================================
+function setStatus(state, text) {
+  const bar = document.getElementById('statusbar');
+  bar.className = state==='error' ? 'error' : state==='success' ? 'success' : '';
+  document.getElementById('status-text').textContent = text;
+}
+
+// ============================================================
+//  RENDERERS
+// ============================================================
+function getTokenCategory(type) {
+  const kw = ['INSERT','INTO','RUNTIME','VALUES','UPDATE','SET','WHERE','AND','SELECT','PRINT','WHILE','EXISTS','FROM','BEGIN','END','CREATE','PROCEDURE','EXEC'];
+  const tp = ['TYPE_INT','TYPE_FLOAT','TYPE_VARCHAR','TYPE_BOOLEAN'];
+  const op = ['ASSIGN','EQ','NEQ','LT','GT','LTE','GTE','PLUS','MINUS','MUL','DIV'];
+  const sp = ['LPAREN','RPAREN','COMMA','SEMI'];
+  if (kw.includes(type)) return 'tok-keyword';
+  if (tp.includes(type)) return 'tok-type';
+  if (type==='NUMBER') return 'tok-literal';
+  if (type==='STRING') return 'tok-string';
+  if (type==='IDENTIFIER') return 'tok-ident';
+  if (op.includes(type)) return 'tok-op';
+  if (sp.includes(type)) return 'tok-sep';
+  return 'tok-sep';
+}
+function getTokenLabel(type) {
+  return {TYPE_INT:'INT',TYPE_FLOAT:'FLOAT',TYPE_VARCHAR:'VARCHAR',TYPE_BOOLEAN:'BOOLEAN',
+    ASSIGN:'=',EQ:'==',NEQ:'!=',LT:'<',GT:'>',LTE:'<=',GTE:'>=',
+    PLUS:'+',MINUS:'-',MUL:'*',DIV:'/',LPAREN:'(',RPAREN:')',COMMA:',',SEMI:';'}[type]||type;
+}
+
+function renderTokens(tokens) {
+  const container = document.getElementById('token-stream');
+  if (!tokens||tokens.length===0) {
+    container.innerHTML='<div class="empty-state"><div class="empty-state-icon">&#x1F524;</div><div class="empty-state-text">No tokens</div></div>'; return;
+  }
+  container.innerHTML = tokens.map((tok,i)=>{
+    const cat = getTokenCategory(tok.type);
+    const lbl = getTokenLabel(tok.type);
+    const dv  = tok.value.length>14 ? tok.value.slice(0,12)+'\u2026' : tok.value;
+    return `<div class="token-badge ${cat}" style="animation-delay:${Math.min(i*10,300)}ms" title="Line ${tok.line}, Col ${tok.column}: ${escHtml(tok.value)}">
+      <span class="tok-val">${escHtml(dv)}</span>
+      <span class="tok-type">${lbl}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('token-count').textContent = `Tokens: ${tokens.length}`;
+}
+
+function renderAST(astData) {
+  const container = document.getElementById('ast-tree');
+  if (!astData) {
+    container.innerHTML='<div class="empty-state"><div class="empty-state-icon">&#x1F333;</div><div class="empty-state-text">No AST</div></div>'; return;
+  }
+  container.innerHTML = buildASTNode(astData, 0);
+  container.querySelectorAll('.ast-node-header').forEach(hdr => {
+    hdr.addEventListener('click', () => {
+      const node = hdr.parentElement;
+      node.classList.toggle('collapsed');
+      const ch = node.querySelector('.ast-children');
+      if (ch) ch.style.display = node.classList.contains('collapsed') ? 'none' : '';
+    });
+  });
+}
+
+function buildASTNode(node, depth) {
+  if (typeof node!=='object'||node===null) return '';
+  const props=[], childKeys=[];
+  for (const [k,v] of Object.entries(node)) {
+    if (k==='type') continue;
+    if (Array.isArray(v)||(typeof v==='object'&&v!==null)) childKeys.push(k);
+    else props.push(`<span class="ast-node-prop">${k}:</span> <span class="ast-node-val">${escHtml(String(v))}</span>`);
+  }
+  const hasChildren = childKeys.length>0;
+  let childHtml='';
+  for (const k of childKeys) {
+    const val=node[k];
+    if (Array.isArray(val)) {
+      if (val.length>0) childHtml+=`<div class="ast-node"><div class="ast-node-header"><div class="ast-toggle">&#x25BE;</div><span class="ast-node-prop">${k} [${val.length}]</span></div><div class="ast-children">${val.map(c=>buildASTNode(c,depth+1)).join('')}</div></div>`;
+    } else {
+      childHtml+=buildASTNode(val,depth+1);
+    }
+  }
+  return `<div class="ast-node${hasChildren?'':' ast-no-children'}" style="animation:fadeInUp 0.12s ease ${depth*25}ms both">
+    <div class="ast-node-header">
+      <div class="ast-toggle">&#x25BE;</div>
+      <span class="ast-node-type">${escHtml(node.type||'?')}</span>
+      ${props.map(p=>`<span style="font-size:10px;margin-left:4px;">${p}</span>`).join('')}
+    </div>
+    ${hasChildren?`<div class="ast-children">${childHtml}</div>`:''}
+  </div>`;
+}
+
+function renderSymbolTable(table) {
+  const container = document.getElementById('symbol-table-view');
+  const entries = Object.entries(table||{});
+  if (entries.length===0) {
+    container.innerHTML='<div class="empty-state"><div class="empty-state-icon">&#x1F4CB;</div><div class="empty-state-text">No symbols declared</div></div>'; return;
+  }
+  container.innerHTML=`<table class="sym-table"><thead><tr><th>Identifier</th><th>Data Type</th></tr></thead><tbody>
+    ${entries.map(([id,type],i)=>`<tr style="animation:fadeInUp 0.1s ease ${i*35}ms both">
+      <td style="color:var(--orange);font-family:var(--font-code);">${escHtml(id)}</td>
+      <td><span class="sym-type-badge sym-${type}">${type}</span></td>
+    </tr>`).join('')}
+  </tbody></table>`;
+}
+
+function renderPython(code) {
+  const container = document.getElementById('python-code');
+  if (!code) {
+    container.innerHTML='<div class="empty-state"><div class="empty-state-icon">&#x1F40D;</div><div class="empty-state-text">No Python code generated yet</div></div>'; return;
+  }
+  let h = escHtml(code);
+  h = h.replace(/\b(if|while|print|and|or|not|True|False|None)\b/g,'<span class="py-kw">$1</span>');
+  h = h.replace(/\b(\d+\.?\d*)\b/g,'<span class="py-num">$1</span>');
+  h = h.replace(/"([^"]*)"/g,'<span class="py-str">"$1"</span>');
+  container.innerHTML = h;
+}
+
+function renderOutput(output) {
+  const container = document.getElementById('exec-output');
+  if (!output||output.trim()==='') {
+    container.innerHTML='<div style="color:var(--text-muted);font-style:italic;padding:4px 0;">Program produced no output</div>'; return;
+  }
+  container.innerHTML = output.trim().split('\n').map((line,i)=>
+    `<div class="output-line" style="animation-delay:${i*50}ms">
+      <span class="output-prompt">&rsaquo;</span>
+      <span class="output-value">${escHtml(line)}</span>
+    </div>`
+  ).join('');
+}
+
+function renderError(error) {
+  const container = document.getElementById('error-panel');
+  if (!error) {
+    container.innerHTML='<div class="empty-state"><div class="empty-state-icon">&#x2705;</div><div class="empty-state-text">No errors</div></div>'; return;
+  }
+  container.innerHTML=`<div class="error-card">
+    <div class="error-phase-badge">&#x26A0; ${escHtml(error.phase)}</div>
+    <div class="error-message">${escHtml(error.message)}</div>
+  </div>`;
+  switchRightTab('error');
+}
+
+// ============================================================
+//  CLEAR / RESET
+// ============================================================
+function clearResults() {
+  renderTokens(null); renderAST(null); renderSymbolTable({}); renderPython(null);
+  document.getElementById('exec-output').innerHTML='<div class="empty-state"><div class="empty-state-icon">&#x1F5A5;</div><div class="empty-state-text">Output appears after running</div></div>';
+  renderError(null);
+  document.getElementById('token-count').textContent='Tokens: \u2014';
+}
+
+function clearEditor() {
+  editor.value=''; updateEditor(); resetPhases(); clearResults();
+  setStatus('idle','Editor cleared');
+  document.getElementById('phase-status-text').textContent='Ready \u2014 start writing QueryLang code';
+}
+
+// ============================================================
+//  BUTTON LOADING STATE
+// ============================================================
+function setBtnsLoading(loading) {
+  const cc=document.getElementById('btn-compile');
+  const rr=document.getElementById('btn-run');
+  cc.disabled=rr.disabled=loading;
+  if (loading) {
+    cc.innerHTML=`<div class="spinner"></div> Compiling\u2026`;
+    rr.innerHTML=`<div class="spinner"></div> Running\u2026`;
+  } else {
+    cc.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><polygon points="5 3 19 12 5 21 5 3"/></svg> Compile`;
+    rr.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg> Compile &amp; Run`;
+  }
+}
+
+// ============================================================
+//  COMPILE
+// ============================================================
+async function doCompile() {
+  const source = editor.value.trim();
+  if (!source) { setStatus('error','Write some QueryLang code first!'); return; }
+  closeAC();
+  setBtnsLoading(true);
+  resetPhases();
+  clearResults();
+  try {
+    const resp = await fetch('/compile',{ method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source}) });
+    handleResult(await resp.json(), false);
+  } catch(err) {
+    setStatus('error','Network error: Could not reach the compiler server');
+    document.getElementById('phase-status-text').textContent='Server unreachable';
+  } finally {
+    setBtnsLoading(false);
+  }
+}
+
+// ============================================================
+//  RUN
+// ============================================================
+async function doRun() {
+  const source = editor.value.trim();
+  if (!source) { setStatus('error','Write some QueryLang code first!'); return; }
+  closeAC();
+  setBtnsLoading(true);
+  resetPhases();
+  clearResults();
+  try {
+    const resp = await fetch('/run',{ method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({source}) });
+    handleResult(await resp.json(), true);
+  } catch(err) {
+    setStatus('error','Network error: Could not reach the compiler server');
+    document.getElementById('phase-status-text').textContent='Server unreachable';
+  } finally {
+    setBtnsLoading(false);
+  }
+}
+
+// ============================================================
+//  HANDLE API RESULT
+// ============================================================
+function handleResult(data, wasRun) {
+  renderTokens(data.tokens||[]);
+  renderAST(data.ast);
+  renderSymbolTable(data.symbol_table||{});
+  renderPython(data.python_code);
+  if (wasRun) renderOutput(data.output);
+
+  if (data.error) {
+    setPhasesError(data.error.phase);
+    renderError(data.error);
+    setStatus('error',`Failed: ${data.error.phase} \u2014 ${data.error.message.split('\n')[0].substring(0,60)}`);
+    document.getElementById('phase-status-text').textContent=`\u274C Error in ${data.error.phase}`;
+  } else {
+    setPhasesDone(wasRun?'execute':'codegen');
+    renderError(null);
+    if (wasRun) {
+      switchRightTab('output');
+      const lines=(data.output||'').split('\n').filter(Boolean).length;
+      setStatus('success',`Execution successful \u2014 ${lines} output line(s)`);
+      document.getElementById('phase-status-text').textContent=`\u2705 All phases complete \u2014 ${lines} output line(s)`;
+    } else {
+      switchRightTab('python');
+      setStatus('success',`Compilation OK \u2014 ${(data.tokens||[]).length} tokens processed`);
+      document.getElementById('phase-status-text').textContent=`\u2705 Compilation complete \u2014 ${(data.tokens||[]).length} tokens`;
+    }
+    switchMiddleTab('tokens');
+  }
+}
+
+// ============================================================
+//  RESIZE HANDLES
+// ============================================================
+function setupResize(handleId, leftId) {
+  const handle = document.getElementById(handleId);
+  const left   = document.getElementById(leftId);
+  let dragging=false, startX, startW;
+  handle.addEventListener('mousedown', e => {
+    dragging=true; startX=e.clientX; startW=left.getBoundingClientRect().width;
+    handle.classList.add('dragging'); document.body.style.cursor='col-resize'; document.body.style.userSelect='none';
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    left.style.flex=`0 0 ${Math.max(240,startW+e.clientX-startX)}px`;
+  });
+  document.addEventListener('mouseup', () => {
+    if (dragging) { dragging=false; handle.classList.remove('dragging'); document.body.style.cursor=''; document.body.style.userSelect=''; }
+  });
+}
+setupResize('resize-1','panel-editor');
+setupResize('resize-2','panel-middle');
+
+// ============================================================
+//  HELPERS
+// ============================================================
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ============================================================
+//  INIT
+// ============================================================
+editor.value = '';
+updateEditor();
+setStatus('idle','QueryLang Compiler Studio \u2014 Ready. Start writing or load a sample!');
+document.getElementById('phase-status-text').textContent='Ready \u2014 write QueryLang code or load a sample, then hit Compile & Run';
+editor.focus();
+</script>
+</body>
+</html>
